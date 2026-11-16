@@ -1,6 +1,8 @@
 import http from 'node:http';
+import { PDFDocument } from 'pdf-lib';
+import { addFilenameFooter } from './pdf-transform.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -305,6 +307,26 @@ export async function createGuiServer({context, dir, request}) {
       if(u.pathname==='/api/load-questions') {
         if(!['categories','required'].includes(state.mode) || !Array.isArray(body.indices) || !body.indices.length || body.indices.some(i=>!Number.isInteger(i)||i<0||i>=state.items.length) || new Set(body.indices).size!==body.indices.length)return response(res,400,{error:'分野を選択してください'});
         void loadCategoryQuestions(body.indices);return response(res,202,{});
+      }
+      if(u.pathname==='/api/footer') {
+        if(!Array.isArray(body.indices) || !body.indices.length || body.indices.some(i=>!Number.isInteger(i)||i<0||i>=savedFiles.length) || new Set(body.indices).size!==body.indices.length) return response(res,400,{error:'ファイルを選択してください'});
+        state.busy=true;const results=[];
+        try {
+          for(const i of body.indices) {
+            const item=savedFiles[i], root=filesRoot || dir;
+            let temp;
+            try {
+              const base=await realpath(root), file=path.resolve(base,item.path), rel=path.relative(base,file);
+              if(!rel || rel==='..' || rel.startsWith('..'+path.sep) || path.isAbsolute(rel) || !/\.pdf$/i.test(file) || await realpath(file)!==file || !(await lstat(file)).isFile()) throw Error('対象ファイルが見つかりません');
+              const bytes=await addFilenameFooter(await readFile(file),path.basename(file),context,PDFDocument);
+              temp=path.join(path.dirname(file),`.footer-${randomBytes(12).toString('hex')}.tmp`);
+              await writeFile(temp,bytes,{flag:'wx',mode:(await stat(file)).mode & 0o777});
+              await rename(temp,file);temp=null;results.push({name:item.name,status:'added'});
+            } catch(e) {results.push({name:item.name,status:'failed',error:e.message==='対象ファイルが見つかりません'?e.message:'フッターを追加できませんでした'});}
+            finally {if(temp)await unlink(temp).catch(()=>{});}
+          }
+          return response(res,200,{results});
+        } finally {state.busy=false;}
       }
       if(u.pathname==='/api/rename') {
         try {datePrefix(body.date);} catch {return response(res,400,{error:'有効な日付を選択してください'});}

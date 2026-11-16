@@ -84,7 +84,7 @@ updateLoadControls();
 $('load-questions').addEventListener('click',()=>action('/api/load-questions',{indices:[...selection].sort((a,b)=>a-b)}));
 $('select-unpracticed').addEventListener('click',()=>{for(const item of visibleItems())if(item.practiceCount===0)selection.add(item.index);renderItems();});
 $('cancel').addEventListener('click',()=>action('/api/cancel',{}));
-$('start').addEventListener('click',()=>action('/api/start',{indices:[...selection].sort((a,b)=>a-b),subject:$('subject').value,reviewOnly:$('review-only').checked,force:$('force-download').checked,footer:$('filename-footer').checked,maxScore:$('max-score').value===''?null:Number($('max-score').value),includeUnpracticed:$('include-unpracticed').checked}));
+$('start').addEventListener('click',()=>action('/api/start',{indices:[...selection].sort((a,b)=>a-b),subject:$('subject').value,reviewOnly:$('review-only').checked,force:$('force-download').checked,maxScore:$('max-score').value===''?null:Number($('max-score').value),includeUnpracticed:$('include-unpracticed').checked}));
 async function refresh(){try{render(await api('/api/status'));}catch{$('status').textContent='GUIとの接続が切れました。ターミナルから再起動してください。';}}
 void refresh();setInterval(refresh,1500);
 
@@ -104,6 +104,7 @@ function renderSaved(){
   const all=$('rename-all');all.checked=visible.length>0&&visible.every(x=>renamedSelection.has(x.index));all.indeterminate=visible.some(x=>renamedSelection.has(x.index))&&!all.checked;all.disabled=!visible.length;
   $('rename-selected').textContent=`${renamedSelection.size}件を選択中`;
   $('rename-start').disabled=!renamedSelection.size||!$('rename-date').value;
+  $('filename-footer').disabled=!renamedSelection.size;
   const first=savedFiles[[...renamedSelection][0]], date=$('rename-date').value;
   const copying=document.querySelector('input[name=date-action]:checked').value==='copy';
   $('rename-start').textContent=copying?'日付付きコピーを作成':'日付を付ける';
@@ -124,4 +125,12 @@ $('rename-start').addEventListener('click',async()=>{
     const failures=data.results.filter(x=>x.status==='failed').length;$('rename-status').textContent=`${data.results.length}件を処理しました。失敗 ${failures}件。`;
     savedFiles=data.files;renamedSelection.clear();savedAnchor=null;renderSaved();
   } catch(e){$('rename-status').textContent=e.message;renderSaved();} finally {$('load-files').disabled=false;}
+});
+
+$('filename-footer').addEventListener('click',async()=>{
+  const button=$('filename-footer');button.disabled=true;$('rename-start').disabled=true;$('rename-status').textContent='フッターを追加しています…';
+  try {const data=await api('/api/footer',{indices:[...renamedSelection].sort((a,b)=>a-b)});
+    $('rename-results').replaceChildren(...data.results.map(r=>{const li=document.createElement('li');li.textContent=`${r.status==='added'?'追加':'失敗'}: ${r.name}${r.error?' — '+r.error:''}`;return li;}));
+    $('rename-status').textContent=`${data.results.length}件を処理しました。失敗 ${data.results.filter(r=>r.status==='failed').length}件。`;
+  } catch(e){$('rename-status').textContent=e.message;} finally {renderSaved();}
 });

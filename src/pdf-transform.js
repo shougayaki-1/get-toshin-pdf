@@ -68,8 +68,9 @@ export async function addFilenameFooter(bytes, filename, context, PDFDocument) {
   const pdf = await PDFDocument.load(bytes);
   const [footer] = await pdf.embedPdf(footerBytes);
   for (const target of pdf.getPages()) {
-    const width = Math.min(target.getWidth() - 24, 750);
-    target.drawPage(footer, {x:(target.getWidth()-width)/2, y:1, width, height:Math.min(10, width * 18 / 750)});
+    const width = Math.min(target.getWidth() - 48, 750);
+    const height = width * footer.height / footer.width;
+    target.drawPage(footer, {x:(target.getWidth()-width)/2, y:12, width, height});
   }
   return pdf.save();
 }
