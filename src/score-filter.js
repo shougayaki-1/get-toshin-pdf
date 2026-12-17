@@ -1,26 +1,43 @@
-// POS shows the highest score adjacent to the label; the 80% pass average is NOT the student's score.
-// The visible layout may put the number before or after the label.
+// The highest score is independent of the pass average in the same row.
 export function parseHighestScoreRate(text) {
-  const content=String(text ?? '').replace(/％/g,'%');
-  const marker='最高得点率';
+  const content=String(text ?? '').normalize('NFKC').replace(/[−–—]/g,'-');
+  const marker='最高得点率', average='合格者平均';
   const at=content.indexOf(marker);
   if(at<0)return null;
-  const before=content.slice(Math.max(0,at-24),at).match(/(?:^|[^\d])(\d{1,3}|-)\s*%\s*$/);
-  if(before)return validRate(before[1]);
-  const after=content.slice(at+marker.length).match(/^\s*(\d{1,3}|-)\s*%/);
-  if(!after)return null;
-  const average=content.indexOf('合格者平均',at+marker.length);
-  if(average>=0 && at+marker.length+after[0].length>average)return null;
-  return validRate(after[1]);
+  const left=content.slice(0,at), right=content.slice(at+marker.length);
+  const before=left.match(/(?:^|[^\d.,+-])(\d{1,3}(?:\.\d+)?|-)\s*%\s*$/);
+  const after=right.match(/^\s*[:：]?\s*(\d{1,3}(?:\.\d+)?|-)\s*%/);
+  // When both sides have percentages, skip the value explicitly labeled as the average.
+  const beforeIsAverage=before && left.slice(0,before.index+1).trimEnd().endsWith(average);
+  if(before && !beforeIsAverage)return validRate(before[1]);
+  if(after)return validRate(after[1]);
+  return null;
 }
 
 function validRate(value) {
   if(value==='-')return null;
   const score=Number(value);
-  return Number.isInteger(score) && score>=0 && score<=100 ? score : null;
+  return Number.isFinite(score) && score>=0 && score<=100 ? score : null;
+}
+
+export function parsePracticeCount(text) {
+  const normalized=String(text ?? '').normalize('NFKC').trim();
+  if(/^(?:[-−–—]|未演習|未受験)$/.test(normalized))return 0;
+  const count=normalized.match(/^(\d+)\s*(?:回)?$/);
+  if(!count)return null;
+  const n=Number(count[1]);
+  return Number.isSafeInteger(n) ? n : null;
 }
 
 export function isReviewTarget(question) {
+  return question.practiceCount!==0 && typeof question.scoreRate==='number' &&
+    Number.isFinite(question.scoreRate) && question.scoreRate>=0 && question.scoreRate<80;
+}
+
+export function matchesQuestionOptions(question, {maxScore=null,includeUnpracticed=true,reviewOnly=false}={}) {
+  if(reviewOnly && !isReviewTarget(question))return false;
+  if(question.practiceCount===0)return includeUnpracticed;
+  if(maxScore===null)return true;
   return typeof question.scoreRate==='number' && Number.isFinite(question.scoreRate) &&
-    question.scoreRate>=0 && question.scoreRate<80;
+    question.scoreRate>=0 && question.scoreRate<=100 && question.scoreRate<maxScore;
 }

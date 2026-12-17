@@ -27,11 +27,11 @@ test('collects all selected categories across subjects and offers resume', async
   const pos=await context.newPage();await pos.goto('https://pos.toshin.com/SSO1/SSOMenu/PosApplication.aspx');
   const {server,url}=await createGuiServer({context,dir,request});t.after(()=>new Promise(resolve=>server.close(resolve)));
   const gui=await context.newPage();await gui.goto(url);
-  await gui.locator('#exercise-type').selectOption('daimon');await gui.locator('#exercise-scope').selectOption('all');await gui.getByRole('button',{name:'候補を読み込む'}).click();
+  await gui.locator('input[name=exercise-type][value=daimon]').check();await gui.locator('input[name=exercise-scope][value=all]').check();await gui.getByRole('button',{name:'候補を読み込む'}).click();
   await gui.getByText('2件の候補を読み込みました。').waitFor({timeout:10000});
-  await gui.locator('#subject-filter').selectOption({label:'国語'});
+  await gui.locator('#subject-filter').getByRole('radio',{name:'国語',exact:true}).check();
   assert.equal(await gui.locator('#items .item').count(),1);
-  await gui.locator('#subject-filter').selectOption('');await gui.locator('#all').check();
+  await gui.locator('#subject-filter').getByRole('radio',{name:'すべての科目',exact:true}).check();await gui.locator('#all').check();
   await gui.getByRole('button',{name:'選択した問題を取得'}).click();
   await gui.getByText(/保存 1件/).waitFor({timeout:15000});
   await gui.getByRole('button',{name:'取得を停止'}).click();

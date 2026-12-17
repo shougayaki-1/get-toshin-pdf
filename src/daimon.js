@@ -9,7 +9,7 @@ import { stdin, stdout } from 'node:process';
 import { isJapaneseSubject, isPdfBytes, isPdfDownloadUrl, isPrintPage, parseOptions } from './common.js';
 import { transformPdf, addFilenameFooter } from './pdf-transform.js';
 import { parseSelection } from './selection.js';
-import { isReviewTarget, parseHighestScoreRate } from './score-filter.js';
+import { isReviewTarget, parseHighestScoreRate, parsePracticeCount } from './score-filter.js';
 
 // Preserve the visible Japanese title, including full-width spaces.
 export function filenamePart(value) {
@@ -54,11 +54,15 @@ export async function listQuestions(frame) {
     const input = row.querySelector('input.chkDaimon');
     const title = row.querySelector('.questions-item-title')?.textContent?.trim();
     const number = row.querySelector('h4 .flag small')?.textContent?.trim();
-    const countText = [...row.querySelectorAll('dl')].find(dl => dl.querySelector('dt')?.textContent?.trim() === '演習回数')?.querySelector('dd')?.textContent?.trim();
-    const practiceCount = countText === '-' || countText === '－' ? 0 : /^\d+$/.test(countText ?? '') ? Number(countText) : null;
-    return { index: i + 1, number, title, id: input?.value, checked: !!input?.checked, scoreText: row.innerText, practiceCount };
+    const definitions=[...row.querySelectorAll('dt')];
+    const valueFor=label=>{
+      const field=definitions.find(dt=>dt.textContent?.normalize('NFKC').trim().replace(/:$/, '')===label)?.nextElementSibling;
+      return field?.tagName==='DD' ? field.textContent.trim() : null;
+    };
+    const countText=valueFor('演習回数'),scoreText=valueFor('最高得点率');
+    return { index: i + 1, number, title, id: input?.value, checked: !!input?.checked, scoreText:scoreText==null?row.innerText:'最高得点率 '+scoreText, countText };
   }));
-  return questions.map(({scoreText,...question})=>({...question,scoreRate:parseHighestScoreRate(scoreText)}));
+  return questions.map(({scoreText,countText,...question})=>({...question,scoreRate:parseHighestScoreRate(scoreText),practiceCount:parsePracticeCount(countText)}));
 }
 
 export async function collectOne({ page, frame, item, setId, subject, dir, state, force = false, footer = false, onSaved = () => {}, request = page.context().request }) {

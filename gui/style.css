@@ -11,3 +11,44 @@ select{border:1px solid #bbcfc9;border-radius:8px;padding:9px;font:inherit;backg
 .filter-options{margin:10px 0;padding:10px 12px;background:#f5faf8;border-radius:8px}.filter-options label{font-weight:600}.filter-options small{margin:4px 0 0}.filter-options input{margin-right:6px}[hidden]{display:none!important}
 
 .load-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap}.load-controls label{font-weight:600;display:grid;gap:6px}.load-controls select{min-width:190px}#resume-options{margin-top:14px}#resume-options summary{color:#145c50;cursor:pointer;font-weight:600}#resume-options p{margin:8px 0 12px} @media(max-width:600px){.load-controls label,.load-controls select,.load-controls button{width:100%;max-width:none}}
+
+/* Radios are laid out by the page, not by macOS's native select popup. */
+.choice-group{border:0;margin:0;min-width:0;padding:0;max-width:100%}
+.choice-group legend{font-weight:700;padding:0 0 6px}
+.radio-choices{display:flex;flex-wrap:wrap;gap:8px}
+.load-controls .radio-choices label,.radio-choices label{display:flex;align-items:center;gap:7px;padding:8px 11px;border:1px solid #bbcfc9;border-radius:8px;background:#fff;font-weight:600;cursor:pointer}
+.radio-choices label:has(input:checked){border-color:#278176;background:#e7f4f0;color:#145c50}
+.radio-choices input{accent-color:#087b68;margin:0;flex:none}
+.radio-choices label:has(input:disabled){cursor:default;opacity:.55}
+.radio-choices label:focus-within{outline:2px solid #087b68;outline-offset:2px}
+.score-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+#max-score{width:6em;margin:0;padding:6px 8px;border:1px solid #bbcfc9;border-radius:8px;font:inherit}
+.filter-options .actions{margin-top:10px}
+#score-status{margin:6px 0 0!important;font-size:.9rem}
+#score-status:empty{display:none}
+#score-status.invalid{color:#a13333!important}
+@media(max-width:600px){.load-controls .choice-group{width:100%}.load-controls .radio-choices label{width:auto}.score-controls label{max-width:100%}}
+
+.saved-load-actions{margin-bottom:14px}
+.result-actions:empty{display:none}
+.saved-step{margin-top:14px;padding:14px}
+.saved-step h3{font-size:1rem;margin:0 0 12px}
+.saved-step .actions{margin-top:12px}
+.workflow-selection{font-weight:700;padding-top:6px}
+#rename-heading:focus{outline:2px solid #087b68;outline-offset:6px}
+
+/* Long folder paths and action labels must not widen the page at narrow widths. */
+.status,.item span{overflow-wrap:anywhere}
+button{max-width:100%;overflow-wrap:anywhere}
+.section-head>div,.toolbar fieldset{min-width:0}
+.folder-controls label{flex:1 1 260px;min-width:0}
+.score-limit{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.score-entry{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+@media(max-width:600px){.folder-controls label{flex:0 0 100%}}
+
+.quick-card{border-color:#b9d9d0;background:#fbfefd}
+.quick-options{display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px;margin:0 0 14px}
+.quick-options label{font-weight:600}
+.quick-check,.quick-date-label{display:flex;align-items:center;gap:8px}
+#quick-max-score{width:6em;padding:6px 8px;font:inherit;border:1px solid #bbcfc9;border-radius:8px}
+#quick-status:empty{display:none}

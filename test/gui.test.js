@@ -49,7 +49,7 @@ test('GUI discovers category and downloads two questions without manual subject'
   });
   const pos=await context.newPage();await pos.goto('https://pos.toshin.com/SSO1/SSOMenu/PosApplication.aspx');
   const {server,url}=await createGuiServer({context,dir,request});t.after(()=>new Promise(resolve=>server.close(resolve)));
-  const gui=await context.newPage();await gui.goto(url);await gui.locator('#exercise-type').selectOption('daimon');await gui.locator('#exercise-scope').selectOption('current');await gui.getByRole('button',{name:'候補を読み込む'}).click();
+  const gui=await context.newPage();await gui.goto(url);await gui.locator('input[name=exercise-type][value=daimon]').check();await gui.locator('input[name=exercise-scope][value=current]').check();await gui.getByRole('button',{name:'候補を読み込む'}).click();
   await gui.getByText('2件の候補を読み込みました。').waitFor();
   await gui.locator('#range-start').fill('1');await gui.locator('#range-end').fill('2');await gui.locator('#range-select').click();
   assert.equal(await gui.locator('#items input:checked').count(),2);

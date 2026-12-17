@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import {PDFDocument} from 'pdf-lib';
+import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {createGuiServer} from '../src/gui-server.js';
+
+test('recent PDF stays selected from footer through dating, without double submission', async t=>{
+  const dir=await mkdtemp(path.join(tmpdir(),'pdf-workflow-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const browser=await chromium.launch({headless:true});t.after(()=>browser.close());
+  const context=await browser.newContext();
+  const {server,url,state}=await createGuiServer({context,dir});t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const relative='output/架空の問題.pdf';
+  await mkdir(path.join(dir,'output'));
+  const doc=await PDFDocument.create();doc.addPage([300,400]).drawText('synthetic PDF');
+  const original=Buffer.from(await doc.save());
+  await writeFile(path.join(dir,relative),original);
+  await writeFile(path.join(dir,'year-manifest.json'),JSON.stringify({version:1,items:[{key:'fake',path:relative}]}));
+  state.counts={saved:1,skipped:0,failed:0,remaining:0};
+  const page=await context.newPage();
+  await page.route('**/api/recent-files',async route=>{
+    const response=await route.fetch();
+    const body=await response.json();
+    await route.fulfill({response,json:{...body,selected:[0]}});
+  });
+  let calls=0;
+  await page.route('**/api/footer',async route=>{
+    calls++;
+    await new Promise(resolve=>setTimeout(resolve,300));
+    await route.continue();
+  });
+  await page.goto(url);
+  await page.locator('#finish-recent').click();
+  await page.locator('#saved-files input:checked').waitFor();
+  assert.equal(await page.locator('#saved-files input:checked').count(),1);
+  const footer=page.locator('#filename-footer'),date=page.locator('#rename-date');
+  assert.equal(await page.locator('.saved-load-actions').evaluate(el=>getComputedStyle(el).gap),'12px');
+  assert.ok(await footer.evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('#rename-date'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+  await footer.evaluate(el=>{el.click();el.click();});
+  await page.getByText('フッター 1件を追加、失敗 0件。 選択はそのままです。続けて演習日を指定できます。').waitFor();
+  assert.equal(calls,1);
+  assert.equal(await page.locator('#saved-files input:checked').count(),1);
+  assert.equal(await date.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await footer.isDisabled(),true);
+  const after=await readFile(path.join(dir,relative));
+  assert.notDeepEqual(after,original);
+  await date.fill('2026-12-17');await page.locator('#rename-start').click();
+  await page.getByText('1件を処理しました。失敗 0件。').waitFor();
+  assert.deepEqual(await readFile(path.join(dir,'output','20261217-架空の問題.pdf')),after);
+  assert.equal(JSON.parse(await readFile(path.join(dir,'year-manifest.json'),'utf8')).items[0].path,'output/20261217-架空の問題.pdf');
+});
