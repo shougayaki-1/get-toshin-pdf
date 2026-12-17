@@ -34,8 +34,10 @@ export function isReviewTarget(question) {
     Number.isFinite(question.scoreRate) && question.scoreRate>=0 && question.scoreRate<80;
 }
 
-export function matchesQuestionOptions(question, {maxScore=null,includeUnpracticed=true,reviewOnly=false}={}) {
+export function matchesQuestionOptions(question, {maxScore=null,includeUnpracticed=true,reviewOnly=false,onlyUnpracticed=false,requirePracticed=false}={}) {
   if(reviewOnly && !isReviewTarget(question))return false;
+  if(onlyUnpracticed)return question.practiceCount===0;
+  if(requirePracticed && !Number.isSafeInteger(question.practiceCount))return false;
   if(question.practiceCount===0)return includeUnpracticed;
   if(maxScore===null)return true;
   return typeof question.scoreRate==='number' && Number.isFinite(question.scoreRate) &&

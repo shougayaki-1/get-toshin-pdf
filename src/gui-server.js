@@ -245,7 +245,8 @@ export async function createGuiServer({context, dir, request}) {
       report.stage==='partial'?`日付付き ${report.dated}件、失敗 ${report.failed}件${report.warnings?`、元ファイルも残ったもの ${report.warnings}件`:''}。取得状況を確認してください。`:
       `ワンボタン処理が完了しました。日付付き ${report.dated}件、スキップ ${report.skipped}件。`;
   }
-  async function quickRun(date, maxScore, includeUnpracticed) {
+  async function quickRun(date, {maxScore,practiceMode,limit}) {
+    const options={maxScore,includeUnpracticed:practiceMode!=='practiced',onlyUnpracticed:practiceMode==='unpracticed',requirePracticed:practiceMode==='practiced'};
     await discover('daimon');
     state.quick={stage:'selecting',date,downloaded:0,dated:0,skipped:0,failed:0,warnings:0,message:state.status};
     if(state.mode!=='daimon'){
@@ -257,17 +258,18 @@ export async function createGuiServer({context, dir, request}) {
       state.quick.message='科目を判別できません。この分野は通常の手順で科目名を入力して取得してください。';
       return;
     }
-    const indices=state.items.flatMap((item,i)=>matchesQuestionOptions(item,{maxScore,includeUnpracticed})?[i]:[]);
+    const indices=state.items.flatMap((item,i)=>matchesQuestionOptions(item,options)?[i]:[]);
     if(!indices.length){
       state.quick.stage='complete';
       state.quick.message='条件に合う問題がありませんでした。既存PDFには触れていません。';
       return;
     }
     state.quick.stage='downloading';
-    state.quick.message=`条件に合う${indices.length}件を処理中です。既存PDFはスキップします。`;
-    await processItems(indices,state.subject,{footer:true,maxScore,includeUnpracticed,quickDate:date});
+    state.quick.message=limit===null?`条件に合う${indices.length}件を確認します。既存PDFはスキップします。`:
+      `POSの表示順に、新しいPDFを最大${limit}件取得します。既存PDFは件数に含めません。`;
+    await processItems(indices,state.subject,{footer:true,...options,quickDate:date,quickLimit:limit});
   }
-  async function processItems(indices, subject, {reviewOnly=false,force=false,footer=false,maxScore=null,includeUnpracticed=true,quickDate=null}={}) {
+  async function processItems(indices, subject, {reviewOnly=false,force=false,footer=false,maxScore=null,includeUnpracticed=true,onlyUnpracticed=false,requirePracticed=false,quickDate=null,quickLimit=null}={}) {
     recentFiles=[];recentFootered=[];downloadBatch++;state.reviewOnly=reviewOnly;state.cancelRequested=false;state.busy=true;state.progress=[]; state.counts={saved:0,skipped:0,failed:0,remaining:indices.length};
     state.status='取得中です。POSの操作を終えるまでこの画面を開いたままにしてください。';
     let initial = []; const awake=keepAwake();
@@ -292,7 +294,7 @@ export async function createGuiServer({context, dir, request}) {
           if(['daimon','required-items'].includes(state.mode)){
             const fresh=initial[item.index-1];
             if(!fresh || fresh.id!==item.id || fresh.title!==item.title)throw Error('問題一覧が変更されました');
-            if(!matchesQuestionOptions(fresh,{reviewOnly,maxScore,includeUnpracticed})){
+            if(!matchesQuestionOptions(fresh,{reviewOnly,maxScore,includeUnpracticed,onlyUnpracticed,requirePracticed})){
               state.counts.skipped++;state.counts.remaining--;
               state.progress.push(`条件が変わったため対象外: ${item.title}`);
               continue;
@@ -309,6 +311,10 @@ export async function createGuiServer({context, dir, request}) {
           const code=/^HTTP (\d{3})$/.exec(e.message)?.[1];
           state.progress.push(`失敗: ${state.mode==='year'?`${item.round} / ${item.subject}`:item.title}${code ? ` (HTTP ${code})` : ''}`);
           if(yearSelections)await saveBulkReport('year',yearSelections,state.counts.saved+state.counts.skipped).catch(()=>{});
+          break;
+        }
+        if(quickLimit!==null && state.counts.saved>=quickLimit){
+          state.counts.remaining=0;
           break;
         }
         if(state.progress.at(-1)?.startsWith('保存:')) await new Promise(resolve=>setTimeout(resolve,2000));
@@ -425,7 +431,13 @@ export async function createGuiServer({context, dir, request}) {
         const maxScore=body.maxScore===undefined?80:body.maxScore;
         if(maxScore!==null && (!Number.isFinite(maxScore) || maxScore<0 || maxScore>101))
           return response(res,400,{error:'得点率を0〜101で指定してください'});
-        void quickRun(body.date,maxScore,body.includeUnpracticed!==false).catch(()=>{
+        const practiceMode=body.practiceMode ?? (body.includeUnpracticed===false?'practiced':'mixed');
+        if(!['unpracticed','mixed','practiced'].includes(practiceMode))
+          return response(res,400,{error:'演習状況を選択してください'});
+        const limit=body.limit ?? null;
+        if(limit!==null && (!Number.isSafeInteger(limit) || limit<1))
+          return response(res,400,{error:'最大取得件数は1以上の整数で指定してください'});
+        void quickRun(body.date,{maxScore,practiceMode,limit}).catch(()=>{
           state.busy=false;
           state.quick={stage:'failed',message:'ワンボタン処理を完了できませんでした。保存済みPDFと取得状況を確認してください。'};
           state.status=state.quick.message;

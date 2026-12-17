@@ -174,15 +174,20 @@ const localToday=new Date();
 const today=[localToday.getFullYear(),String(localToday.getMonth()+1).padStart(2,'0'),String(localToday.getDate()).padStart(2,'0')].join('-');
 $('rename-date').value=today;
 $('quick-date').value=today;
+const getQuickPractice=()=>document.querySelector('input[name="quick-practice"]:checked')?.value || 'mixed';
 function updateQuickState(){
-  for(const id of ['quick-run','quick-max-score','quick-unpracticed','quick-date'])
-    $(id).disabled=quickSubmitting || savedBusy || !!current?.busy;
+  const busy=quickSubmitting || savedBusy || !!current?.busy;
+  $('quick-practice').disabled=busy;
+  for(const id of ['quick-run','quick-limit','quick-date']) $(id).disabled=busy;
+  $('quick-max-score').disabled=busy || getQuickPractice()==='unpracticed';
 }
+$('quick-practice').addEventListener('change',updateQuickState);
 $('quick-form').addEventListener('submit',async e=>{
   e.preventDefault();
   if(quickSubmitting || savedBusy || current?.busy || !$('quick-form').reportValidity())return;
-  const field=$('quick-max-score'),date=$('quick-date').value;
-  const body={date,maxScore:field.value===''?null:field.valueAsNumber,includeUnpracticed:$('quick-unpracticed').checked};
+  const field=$('quick-max-score'),limit=$('quick-limit'),date=$('quick-date').value;
+  const practiceMode=getQuickPractice();
+  const body={date,practiceMode,maxScore:practiceMode==='unpracticed'||field.value===''?null:field.valueAsNumber,limit:limit.value===''?null:limit.valueAsNumber};
   quickSubmitting=true;updateQuickState();
   $('quick-status').textContent='POSで開いている大問別の候補を読み込んでいます…';
   try{await api('/api/quick-run',body);await refresh();}

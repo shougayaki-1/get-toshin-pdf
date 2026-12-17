@@ -49,6 +49,9 @@ button{max-width:100%;overflow-wrap:anywhere}
 .quick-card{border-color:#b9d9d0;background:#fbfefd}
 .quick-options{display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px;margin:0 0 14px}
 .quick-options label{font-weight:600}
-.quick-check,.quick-date-label{display:flex;align-items:center;gap:8px}
-#quick-max-score{width:6em;padding:6px 8px;font:inherit;border:1px solid #bbcfc9;border-radius:8px}
+.quick-practice{margin-bottom:14px}
+.quick-count-label,.quick-date-label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#quick-limit{width:7em}
+#quick-max-score,#quick-limit{padding:6px 8px;font:inherit;border:1px solid #bbcfc9;border-radius:8px}
+#quick-max-score{width:6em}
 #quick-status:empty{display:none}

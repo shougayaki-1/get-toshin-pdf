@@ -10,7 +10,7 @@ import path from 'node:path';
 import {createGuiServer} from '../src/gui-server.js';
 import {questionKey} from '../src/daimon.js';
 
-test('quick button filters fresh open list, runs once and dates only the new readable footered PDFs', {timeout:35000}, async t => {
+test('quick button filters fresh open list, runs once and dates only the new readable footered PDFs', {timeout:55000}, async t => {
   const dir = await mkdtemp(path.join(tmpdir(),'quick-e2e-data-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
   const browser = await chromium.launch(process.env.CHROME_CI?{channel:'chrome'}:{});
@@ -68,7 +68,8 @@ test('quick button filters fresh open list, runs once and dates only the new rea
   });
   await gui.goto(url);
   assert.equal(await gui.locator('#quick-max-score').inputValue(),'80');
-  assert.equal(await gui.locator('#quick-unpracticed').isChecked(),true);
+  assert.equal(await gui.getByRole('radio',{name:'未演習＋演習済み',exact:true}).isChecked(),true);
+  assert.equal(await gui.getByRole('spinbutton',{name:'最大取得件数'}).inputValue(),'');
   await gui.locator('#quick-date').fill('2026-12-17');
   const run=gui.locator('#quick-run');
   assert.equal(await run.isEnabled(),true);
@@ -76,7 +77,8 @@ test('quick button filters fresh open list, runs once and dates only the new rea
   await gui.waitForFunction(()=>document.querySelector('#quick-status')?.textContent.includes('ワンボタン処理が完了しました'),null,{timeout:20000});
   assert.equal(quickCalls.length,1);
   assert.equal(Number(quickCalls[0].maxScore),80);
-  assert.equal(quickCalls[0].includeUnpracticed,true);
+  assert.equal(quickCalls[0].practiceMode,'mixed');
+  assert.equal(quickCalls[0].limit,null);
   assert.equal(quickCalls[0].date,'2026-12-17');
   assert.deepEqual(requests.sort(),['q1','q3']);
   assert.deepEqual((await readdir(path.join(dir,output))).sort(),['05-PreviouslySaved.pdf','20261217-01-Under.pdf','20261217-03-Unpracticed.pdf']);
@@ -105,5 +107,30 @@ test('quick button filters fresh open list, runs once and dates only the new rea
   await gui.getByText(/今回取得した2件を選択しました/).waitFor();
   assert.equal(await gui.locator('#saved-files input:checked').count(),2);
   assert.equal(await gui.locator('#filename-footer').isDisabled(),true);
+  // The rows are intentionally not ID- or score-sorted: follow the actual POS display order.
+  questions.push(['q9','PracticedInOrder','2','70%'],['q8','NextUnpracticed','0回','-%'],
+    ['q7','AfterFirstUnpracticed','0','-%']);
+  await pos.reload();
+  requests.length=0;
+  const cap=gui.getByRole('spinbutton',{name:'最大取得件数'});
+  await gui.getByRole('radio',{name:'未演習のみ',exact:true}).check();
+  assert.equal(await gui.locator('#quick-max-score').isDisabled(),true);
+  await cap.fill('1.5');
+  assert.equal(await cap.evaluate(el=>el.validity.stepMismatch),true);
+  await cap.fill('1');
+  await run.click();
+  await gui.waitForFunction(()=>document.querySelector('#quick-status')?.textContent.includes('日付付き 1件、スキップ 1件'),null,{timeout:20000});
+  assert.deepEqual(quickCalls.at(-1),{practiceMode:'unpracticed',maxScore:null,limit:1,date:'2026-12-17'});
+  assert.deepEqual(requests,['q8'],'skip saved q3 without consuming the cap; ignore practiced q9 and stop before q7');
+
+  requests.length=0;
+  await gui.getByRole('radio',{name:'未演習＋演習済み',exact:true}).check();
+  assert.equal(await gui.locator('#quick-max-score').isEnabled(),true);
+  await cap.fill('2');
+  await run.click();
+  await gui.waitForFunction(()=>document.querySelector('#quick-status')?.textContent.includes('日付付き 2件、スキップ 4件'),null,{timeout:20000});
+  assert.deepEqual(requests,['q9','q7'],'mixed mode still uses POS display order, not category, ID or score priority');
+  assert.deepEqual(await readFile(path.join(dir,oldPath)),bytes);
+
 
 });
