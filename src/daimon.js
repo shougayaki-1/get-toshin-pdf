@@ -60,7 +60,23 @@ export async function listQuestions(frame) {
       return field?.tagName==='DD' ? field.textContent.trim() : null;
     };
     const countText=valueFor('演習回数'),scoreText=valueFor('最高得点率');
-    return { index: i + 1, number, title, id: input?.value, checked: !!input?.checked, scoreText:scoreText==null?row.innerText:'最高得点率 '+scoreText, countText };
+    const score=definitions.find(dt=>dt.textContent.includes('最高得点率'))?.nextElementSibling;
+    function detectColor(node){
+      if(!node || typeof getComputedStyle!=='function')return null;
+      const style=getComputedStyle(node);
+      for(const css of [style.backgroundColor,style.color,style.borderLeftWidth!=='0px' && style.borderLeftColor]){
+        if(!css || !css.startsWith('rgb'))continue;
+        const [r,g,b,a=1]=css.match(/[\d.]+/g).map(Number);
+        if(!a || Math.max(r,g,b)-Math.min(r,g,b)<20)continue;
+        if(b>r && b>=g)return 'blue';
+        if(r>b && g>b && g-b>(r-b)*0.45 && g<=r+10)return 'yellow';
+        if(r>g && r>b)return 'red';
+      }
+      return null;
+    }
+    const scoreColor=[...(score?.querySelectorAll?.('*')??[]),score,score?.parentElement,row.querySelector('h4 .flag'),row,row.querySelector('h4')]
+      .map(detectColor).find(Boolean)??null;
+    return { scoreColor, index: i + 1, number, title, id: input?.value, checked: !!input?.checked, scoreText:scoreText==null?row.innerText:'最高得点率 '+scoreText, countText };
   }));
   return questions.map(({scoreText,countText,...question})=>({...question,scoreRate:parseHighestScoreRate(scoreText),practiceCount:parsePracticeCount(countText)}));
 }
@@ -153,7 +169,7 @@ export async function run() {
       try { selected = parseSelection(choices, items.length).map(i => ({ ...items[i], category })); }
       catch (e) { console.log(e.message); continue; }
       if(options.reviewOnly)selected=selected.filter(isReviewTarget);
-      if(!selected.length){console.log('赤・黄色の対象問題がありません。');continue;}
+      if(!selected.length){console.log('80%未満の対象問題がありません。');continue;}
       console.log(`${selected.length} 問を処理します。`);
       let saved = 0, skipped = 0, failed = 0, attempted = 0;
       try {

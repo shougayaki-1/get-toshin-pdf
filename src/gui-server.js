@@ -29,6 +29,15 @@ function getPosPage(context) {
 }
 export async function createGuiServer({context, dir, request}) {
   const settingsDir=dir;
+  const defaultsPath=path.join(dir,'score-defaults.json');
+  const validColors=value=>value===null || (Array.isArray(value) && value.every(c=>['red','yellow','blue'].includes(c)));
+  const validDefaults=d=>d && validColors(d.colors) && ['mixed','practiced','unpracticed'].includes(d.practiceMode)
+    && (d.maxScore===null || (Number.isFinite(d.maxScore) && d.maxScore>=0 && d.maxScore<=101));
+  let defaults={colors:['red','yellow'],practiceMode:'mixed',maxScore:80};
+  try {
+    const saved=JSON.parse(await readFile(defaultsPath,'utf8'));
+    if(validDefaults(saved))defaults=saved;
+  } catch(e){if(e.code!=='ENOENT')console.warn('取得条件を復元できません');}
   let knownDirs=[await realpath(dir).catch(()=>path.resolve(dir))];
   try {const settings=JSON.parse(await readFile(path.join(settingsDir,'gui-settings.json'),'utf8'));if(Array.isArray(settings.knownDirs))knownDirs.push(...settings.knownDirs.filter(x=>typeof x==='string' && path.isAbsolute(x)));if(typeof settings.dataDir==='string' && (await stat(settings.dataDir)).isDirectory())dir=await realpath(settings.dataDir);} catch {}
   knownDirs=[...new Set([...knownDirs,path.resolve(dir)])];
@@ -45,7 +54,7 @@ export async function createGuiServer({context, dir, request}) {
     }
     return (await listFolder(filesRoot)).map(f=>({...f,owners:map.get(path.resolve(filesRoot,f.path))||[]}));
   }
-  const sendStatus = () => ({ mode:state.mode, items:state.items.map((x,i)=>({index:i, title:state.mode==='year' ? `${x.round} / ${x.subject}` : ['categories','required'].includes(state.mode) ? `${x.typeName ? x.typeName + ' / ' : ''}${x.subject.name} / ${x.title}` : `${x.number} - ${x.title}`, subject:state.mode==='year' ? x.subject : ['categories','required'].includes(state.mode) ? x.subject.name : state.mode==='category-questions' ? x.categoryInfo.subject.name : state.subject, scoreRate:['daimon','required-items','category-questions'].includes(state.mode) ? x.scoreRate : null, practiceCount:x.practiceCount ?? null, category:state.mode==='category-questions' ? x.categoryInfo.title : null})),
+  const sendStatus = () => ({ defaults, mode:state.mode, items:state.items.map((x,i)=>({index:i, title:state.mode==='year' ? `${x.round} / ${x.subject}` : ['categories','required'].includes(state.mode) ? `${x.typeName ? x.typeName + ' / ' : ''}${x.subject.name} / ${x.title}` : `${x.number} - ${x.title}`, subject:state.mode==='year' ? x.subject : ['categories','required'].includes(state.mode) ? x.subject.name : state.mode==='category-questions' ? x.categoryInfo.subject.name : state.subject, scoreRate:['daimon','required-items','category-questions'].includes(state.mode) ? x.scoreRate : null, scoreColor:x.scoreColor, practiceCount:x.practiceCount ?? null, category:state.mode==='category-questions' ? x.categoryInfo.title : null})),
     subject:state.subject, category:state.category, reviewOnly:state.reviewOnly, revision:state.revision, resumeIndices:state.resumeIndices, resumeOptions:state.resumeOptions, quick:state.quick, downloadBatch, busy:state.busy, status:state.status, progress:state.progress, counts:state.counts, dataDir:dir,outputDir:path.join(dir,'output') });
   const reset = () => { state.revision++;state.resumeIndices=[];state.resumeOptions=null;state.quick=null;state.items=[];state.mode=null;state.frame=null;state.page=null;state.subject=null;state.reviewOnly=false;state.counts=null;state.progress=[]; };
   async function discover(mode, resume=false) {
@@ -95,7 +104,7 @@ export async function createGuiServer({context, dir, request}) {
           state.reviewOnly=report.reviewOnly===true;
           const saved=report.options;
           const maxScore=saved?.maxScore;
-          state.resumeOptions={maxScore:typeof maxScore==='number' && Number.isFinite(maxScore) && maxScore>=0 && maxScore<=101?maxScore:null,
+          state.resumeOptions={...(saved?.colors && validColors(saved.colors)?{colors:saved.colors}:{}),maxScore:typeof maxScore==='number' && Number.isFinite(maxScore) && maxScore>=0 && maxScore<=101?maxScore:null,
             includeUnpracticed:saved?.includeUnpracticed!==false, force:false, legacy:!saved};
           state.resumeIndices=report.categories.map(saved=>{
             const matches=items.flatMap((item,i)=>item.subject.name===saved.subject && item.title===saved.title ? [i] : []);
@@ -174,9 +183,9 @@ export async function createGuiServer({context, dir, request}) {
       onRetry:(status,attempt,delay)=>{state.status=`HTTP ${status}: ${Math.ceil(delay/1000)}秒待って再試行します（${attempt}/2）。`;}
     });
   }
-  async function processCategories(indices, reviewOnly, force, footer, maxScore, includeUnpracticed) {
+  async function processCategories(indices, reviewOnly, force, footer, colors, maxScore, includeUnpracticed) {
     const selected=indices.map(i=>state.items[i]); let completed=0;
-    const options={reviewOnly,maxScore,includeUnpracticed};
+    const options={reviewOnly,colors,maxScore,includeUnpracticed};
     const history=await readState(dir);
     if(state.mode==='categories')await saveBulkReport('categories',selected.map(x=>({subject:x.subject.name,title:x.title})),completed,options);
     for(const category of selected) {
@@ -190,7 +199,7 @@ export async function createGuiServer({context, dir, request}) {
         if(!items.length || items.some(x=>!x.id || !x.title || !/^\d+$/.test(x.number)))throw Error('問題一覧を確認できません');
         const eligible=items.filter(q=>matchesQuestionOptions(q,options));
         if(reviewOnly){
-          state.progress.push(`赤・黄色以外を除外: ${items.length-eligible.length}件（${category.title}）`);
+          state.progress.push(`80%以上・未判定を除外: ${items.length-eligible.length}件（${category.title}）`);
           if(state.progress.length>200)state.progress.shift();
         }
         for(const item of eligible) {
@@ -245,8 +254,8 @@ export async function createGuiServer({context, dir, request}) {
       report.stage==='partial'?`日付付き ${report.dated}件、失敗 ${report.failed}件${report.warnings?`、元ファイルも残ったもの ${report.warnings}件`:''}。取得状況を確認してください。`:
       `ワンボタン処理が完了しました。日付付き ${report.dated}件、スキップ ${report.skipped}件。`;
   }
-  async function quickRun(date, {maxScore,practiceMode,limit}) {
-    const options={maxScore,includeUnpracticed:practiceMode!=='practiced',onlyUnpracticed:practiceMode==='unpracticed',requirePracticed:practiceMode==='practiced'};
+  async function quickRun(date, {colors,maxScore,practiceMode,limit}) {
+    const options={colors,maxScore,includeUnpracticed:practiceMode!=='practiced',onlyUnpracticed:practiceMode==='unpracticed',requirePracticed:practiceMode==='practiced'};
     await discover('daimon');
     state.quick={stage:'selecting',date,downloaded:0,dated:0,skipped:0,failed:0,warnings:0,message:state.status};
     if(state.mode!=='daimon'){
@@ -269,19 +278,19 @@ export async function createGuiServer({context, dir, request}) {
       `POSの表示順に、新しいPDFを最大${limit}件取得します。既存PDFは件数に含めません。`;
     await processItems(indices,state.subject,{footer:true,...options,quickDate:date,quickLimit:limit});
   }
-  async function processItems(indices, subject, {reviewOnly=false,force=false,footer=false,maxScore=null,includeUnpracticed=true,onlyUnpracticed=false,requirePracticed=false,quickDate=null,quickLimit=null}={}) {
+  async function processItems(indices, subject, {reviewOnly=false,force=false,footer=false,colors=null,maxScore=null,includeUnpracticed=true,onlyUnpracticed=false,requirePracticed=false,quickDate=null,quickLimit=null}={}) {
     recentFiles=[];recentFootered=[];downloadBatch++;state.reviewOnly=reviewOnly;state.cancelRequested=false;state.busy=true;state.progress=[]; state.counts={saved:0,skipped:0,failed:0,remaining:indices.length};
     state.status='取得中です。POSの操作を終えるまでこの画面を開いたままにしてください。';
     let initial = []; const awake=keepAwake();
     try {
-      if(['categories','required'].includes(state.mode)) {await processCategories(indices,reviewOnly,force,footer,maxScore,includeUnpracticed);return;}
-      if(state.mode==='category-questions') {await processSelectedQuestions(indices,{force,footer,maxScore,includeUnpracticed});return;}
+      if(['categories','required'].includes(state.mode)) {await processCategories(indices,reviewOnly,force,footer,colors,maxScore,includeUnpracticed);return;}
+      if(state.mode==='category-questions') {await processSelectedQuestions(indices,{force,footer,colors,maxScore,includeUnpracticed});return;}
       if(['daimon','required-items'].includes(state.mode)){
         initial=await listQuestions(state.frame);
         for(const item of state.items){
           const fresh=initial[item.index-1];
           if(fresh?.id===item.id && fresh.title===item.title)
-            Object.assign(item,{scoreRate:fresh.scoreRate,practiceCount:fresh.practiceCount});
+            Object.assign(item,{scoreColor:fresh.scoreColor,scoreRate:fresh.scoreRate,practiceCount:fresh.practiceCount});
         }
       }
       const savedState=state.mode==='year' ? await readYearState(dir) : await readState(dir);
@@ -294,7 +303,7 @@ export async function createGuiServer({context, dir, request}) {
           if(['daimon','required-items'].includes(state.mode)){
             const fresh=initial[item.index-1];
             if(!fresh || fresh.id!==item.id || fresh.title!==item.title)throw Error('問題一覧が変更されました');
-            if(!matchesQuestionOptions(fresh,{reviewOnly,maxScore,includeUnpracticed,onlyUnpracticed,requirePracticed})){
+            if(!matchesQuestionOptions(fresh,{reviewOnly,colors,maxScore,includeUnpracticed,onlyUnpracticed,requirePracticed})){
               state.counts.skipped++;state.counts.remaining--;
               state.progress.push(`条件が変わったため対象外: ${item.title}`);
               continue;
@@ -350,6 +359,15 @@ export async function createGuiServer({context, dir, request}) {
     if(state.busy) return response(res,409,{error:'処理中です'});
     try {
       const body=await readJson(req);
+      const colors=body.colors??null;
+      if(!validColors(colors))return response(res,400,{error:'色指定が不正です'});
+      if(u.pathname==='/api/score-defaults'){
+        if(!validDefaults(body))return response(res,400,{error:'取得条件が不正です'});
+        const next={colors,maxScore:body.maxScore,practiceMode:body.practiceMode};
+        await writeFile(defaultsPath,JSON.stringify(next),{mode:0o600});
+        defaults=next;
+        return response(res,200,{});
+      }
       if(state.busy) return response(res,409,{error:'処理中です'});
       if(u.pathname==='/api/open-output') {
         if(process.platform!=='darwin')return response(res,400,{error:'この環境ではフォルダを開けません'});
@@ -437,7 +455,7 @@ export async function createGuiServer({context, dir, request}) {
         const limit=body.limit ?? null;
         if(limit!==null && (!Number.isSafeInteger(limit) || limit<1))
           return response(res,400,{error:'最大取得件数は1以上の整数で指定してください'});
-        void quickRun(body.date,{maxScore,practiceMode,limit}).catch(()=>{
+        void quickRun(body.date,{colors,maxScore,practiceMode,limit}).catch(()=>{
           state.busy=false;
           state.quick={stage:'failed',message:'ワンボタン処理を完了できませんでした。保存済みPDFと取得状況を確認してください。'};
           state.status=state.quick.message;
@@ -453,10 +471,10 @@ export async function createGuiServer({context, dir, request}) {
         if(maxScore!==null && (!Number.isFinite(maxScore) || maxScore<0 || maxScore>101))return response(res,400,{error:'得点率を0〜101で指定してください'});
         const includeUnpracticed=body.includeUnpracticed!==false;
         const reviewOnly=body.reviewOnly===true && ['daimon','categories'].includes(state.mode);
-        const indices=['daimon','required-items','category-questions'].includes(state.mode) ? body.indices.filter(i=>matchesQuestionOptions(state.items[i],{reviewOnly,maxScore,includeUnpracticed})) : body.indices;
+        const indices=['daimon','required-items','category-questions'].includes(state.mode) ? body.indices.filter(i=>matchesQuestionOptions(state.items[i],{reviewOnly,colors,maxScore,includeUnpracticed})) : body.indices;
         if(!indices.length)return response(res,400,{error:'条件に合う問題がありません'});
         state.quick=null;
-        void processItems(indices,subject,{reviewOnly,force:body.force===true,footer:body.footer===true,maxScore,includeUnpracticed});return response(res,202,{});
+        void processItems(indices,subject,{reviewOnly,force:body.force===true,footer:body.footer===true,colors,maxScore,includeUnpracticed});return response(res,202,{});
       }
       return response(res,404,{error:'見つかりません'});
     } catch {return response(res,400,{error:'入力を確認してください'});}

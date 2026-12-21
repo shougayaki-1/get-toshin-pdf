@@ -9,3 +9,5 @@ gui-settings.json
 .DS_Store
 playwright-report/
 test-results/
+
+score-defaults.json

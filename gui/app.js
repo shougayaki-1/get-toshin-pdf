@@ -4,11 +4,45 @@ const $=id=>document.getElementById(id);
 let current=null, selection=new Set(), filter='', itemAnchor=null, savedAnchor=null, refreshSequence=0, quickSubmitting=false;
 const scoredModes=['daimon','required-items','category-questions'];
 const groupValue=name=>document.querySelector(`input[name="${name}"]:checked`)?.value ?? '';
+function chosenColors(prefix){
+  return $(prefix+'mode').value==='color'
+    ? [...$(prefix+'colors').querySelectorAll('input:checked')].map(box=>box.value) : null;
+}
+function showMode(prefix){
+  const color=$(prefix+'mode').value==='color';
+  $(prefix+'colors').hidden=!color;
+  $(prefix+'max-score').closest('label').hidden=color;
+}
+function restoreCriteria(prefix,d){
+  $(prefix+'mode').value=d.colors?'color':'percent';
+  for(const box of $(prefix+'colors').querySelectorAll('input'))box.checked=(d.colors??['red','yellow']).includes(box.value);
+  $(prefix+'max-score').value=d.maxScore??'';
+  showMode(prefix);
+}
+function restoreNormal(d){
+  restoreCriteria('',d.practiceMode==='unpracticed'?{colors:[],maxScore:null}:d);
+  $('include-unpracticed').checked=d.practiceMode!=='practiced';
+  $('review-only').checked=false;
+}
+$('criteria').addEventListener('change',()=>{showMode('');applyScoreConditions({select:true,clearReview:true});});
+$('quick-criteria').addEventListener('change',()=>{showMode('quick-');updateQuickState();});
+$('save-defaults').addEventListener('click',async()=>{
+  const field=$('quick-max-score');
+  if(!field.reportValidity())return;
+  const d={colors:chosenColors('quick-'),practiceMode:getQuickPractice(),maxScore:field.value===''?null:field.valueAsNumber};
+  try{
+    await api('/api/score-defaults',d);
+    restoreNormal(d);
+    applyScoreConditions({select:true});
+    $('quick-status').textContent='既定の取得条件を保存しました。';
+  }catch(e){$('quick-status').textContent=e.message;}
+});
 function scoreOptions(){
   const field=$('max-score');
   const applies=current && !$('question-options').hidden;
-  const invalid=applies && !field.validity.valid;
-  return {invalid, maxScore:applies && field.value!=='' && !invalid?field.valueAsNumber:null,
+  const colors=applies?chosenColors(""):null;
+  const invalid=applies && !colors && !field.validity.valid;
+  return {invalid, colors, maxScore:applies && !colors && field.value!=='' && !invalid?field.valueAsNumber:null,
     includeUnpracticed:!applies || $('include-unpracticed').checked,
     reviewOnly:!!current && !$('review-options').hidden && $('review-only').checked};
 }
@@ -45,17 +79,22 @@ async function api(path,body) {
   const data=await result.json(); if(!result.ok)throw Error(data.error||'操作できません'); return data;
 }
 function render(s) {
+  if(!current && s.defaults){
+    restoreCriteria('quick-',s.defaults);
+    document.querySelector('input[name="quick-practice"][value="'+s.defaults.practiceMode+'"]').checked=true;
+    restoreNormal(s.defaults);
+  }
   if(!current || current.dataDir!==s.dataDir) $('data-dir').value=s.dataDir;
   const busyChanged=!current || current.busy!==s.busy;
   const preserveLegacyReview=current?.mode==='categories' && s.mode==='category-questions' && $('review-only').checked;
-  const changed=!current || current.revision!==s.revision || current.mode!==s.mode || JSON.stringify(current.items)!==JSON.stringify(s.items);
+  const changed=!current || current.revision!==s.revision || JSON.stringify(current.resumeIndices)!==JSON.stringify(s.resumeIndices) || current.mode!==s.mode || JSON.stringify(current.items)!==JSON.stringify(s.items);
   if(changed){selection=new Set(s.resumeIndices || []);itemAnchor=null;filter='';$('filter').value='';$('review-only').checked=!!s.reviewOnly;$('force-download').checked=false;
     const subjects=[...new Set(s.items.map(x=>x.subject).filter(Boolean))];
     populateSubjects(subjects);
     if(preserveLegacyReview){
-      $('max-score').value='80';$('include-unpracticed').checked=false;
+      restoreCriteria('',{maxScore:80});$('include-unpracticed').checked=false;
     } else if(s.resumeOptions){
-      $('max-score').value=s.resumeOptions.maxScore??'';
+      restoreCriteria('',s.resumeOptions);
       $('include-unpracticed').checked=s.resumeOptions.includeUnpracticed!==false;
       $('force-download').checked=s.resumeOptions.force===true;
     }
@@ -73,9 +112,9 @@ function render(s) {
   $('question-options').hidden=!['daimon','required-items','categories','required','category-questions'].includes(s.mode);
   const bulk=['categories','required'].includes(s.mode);
   $('select-unpracticed').hidden=$('select-score').hidden=bulk;
-  $('score-help').textContent=bulk?'取得時に分野内の問題を条件で絞ります。チェックで選ぶのは分野です。':'得点率を入力すると、条件に合う表示中の問題を自動選択します。80%未満なら80%ちょうどは含みません。得点率が不明な演習済みの問題は除外します。';
+  $('score-help').textContent=bulk?'取得時に分野内の問題を条件で絞ります。チェックで選ぶのは分野です。':'色や得点率を変更すると、条件に合う表示中の問題を自動選択します。得点率の上限を空欄にすると、色や得点率に関係なく選べます。';
   $('load-questions').hidden=!['categories','required'].includes(s.mode);$('load-questions').disabled=s.busy||!selection.size;
-  $('max-score').disabled=s.busy;$('include-unpracticed').disabled=s.busy;$('select-unpracticed').disabled=s.busy;
+  $('criteria').disabled=s.busy;$('max-score').disabled=s.busy;$('include-unpracticed').disabled=s.busy;$('select-unpracticed').disabled=s.busy;
   $('review-only').disabled=s.busy;$('force-download').disabled=s.busy;
   $('subject-row').hidden=s.mode!=='daimon'||!!s.subject;
   $('count').textContent=`${s.items.length}件`;$('path').textContent=s.outputDir;
@@ -84,7 +123,7 @@ function render(s) {
   $('progress').replaceChildren(...s.progress.map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
   if(changed && scoredModes.includes(s.mode) && !(s.resumeIndices?.length)){
     const opts=scoreOptions();
-    if(!opts.invalid && (opts.maxScore!==null || !opts.includeUnpracticed))
+    if(!opts.invalid && (opts.colors || opts.maxScore!==null || !opts.includeUnpracticed))
       for(const item of visibleItems())selection.add(item.index);
   }
   if(changed || busyChanged)renderItems();
@@ -94,7 +133,7 @@ function render(s) {
 function renderItems(){
   if(!current)return;
   const visible=visibleItems(), options=scoreOptions();
-  $('items').replaceChildren(...visible.map((item,position)=>{const label=document.createElement('label');label.className='item';const box=document.createElement('input');box.type='checkbox';box.checked=selection.has(item.index);box.disabled=current.busy;box.addEventListener('click',e=>{if(!(e.shiftKey && itemAnchor!==null && selectRange(visible,selection,itemAnchor,item.index,box.checked)))box.checked?selection.add(item.index):selection.delete(item.index);itemAnchor=item.index;renderItems();});const title=document.createElement('span');title.textContent=`${position+1}. ${item.category ? item.category+' / ' : ''}${item.title}${['daimon','required-items','category-questions'].includes(current.mode) ? '（'+(item.practiceCount===0?'未演習、':'')+'最高得点率: '+(item.scoreRate===null?'未判定':item.scoreRate+'%')+'）' : ''}`;label.append(box,title);return label;}));
+  $('items').replaceChildren(...visible.map((item,position)=>{const label=document.createElement('label');label.className='item';const box=document.createElement('input');box.type='checkbox';box.checked=selection.has(item.index);box.disabled=current.busy;box.addEventListener('click',e=>{if(!(e.shiftKey && itemAnchor!==null && selectRange(visible,selection,itemAnchor,item.index,box.checked)))box.checked?selection.add(item.index):selection.delete(item.index);itemAnchor=item.index;renderItems();});const title=document.createElement('span');title.textContent=`${position+1}. ${item.category ? item.category+' / ' : ''}${item.title}${['daimon','required-items','category-questions'].includes(current.mode) ? '（'+(item.practiceCount===0?'未演習、':({red:'赤',yellow:'黄',blue:'青'}[item.scoreColor]??'色不明')+'、')+'最高得点率: '+(item.scoreRate===null?'未判定':item.scoreRate+'%')+'）' : ''}`;label.append(box,title);return label;}));
   $('all').checked=visible.length>0&&visible.every(x=>selection.has(x.index));$('all').indeterminate=visible.some(x=>selection.has(x.index))&&!$('all').checked;
   $('all').disabled=current.busy||!visible.length;$('filter').disabled=current.busy;$('subject-filter-row').disabled=current.busy;$('subject').disabled=current.busy;
   $('range-select').disabled=current.busy||!visible.length;
@@ -104,7 +143,7 @@ function renderItems(){
   $('start').disabled=current.busy||options.invalid||!selected;
   $('select-score').disabled=current.busy||options.invalid||!visible.length;
   $('select-unpracticed').disabled=current.busy||!options.includeUnpracticed||options.reviewOnly||!visible.some(x=>x.practiceCount===0);
-  const active=options.maxScore!==null || !options.includeUnpracticed || options.reviewOnly;
+  const active=options.colors || options.maxScore!==null || !options.includeUnpracticed || options.reviewOnly;
   $('score-status').classList.toggle('invalid',options.invalid);
   $('score-status').textContent=options.invalid?'0〜101の数値で指定してください。':
     (active && scoredModes.includes(current.mode)?`条件に合う表示中の問題: ${visible.length}件`:'');
@@ -124,7 +163,7 @@ setupRange('range',visibleItems,()=>selection,renderItems);
 $('filter').addEventListener('input',e=>{filter=e.target.value.trim().toLocaleLowerCase();itemAnchor=null;renderItems();});
 $('subject-filter').addEventListener('change',()=>{itemAnchor=null;renderItems();});
 $('all').addEventListener('change',e=>{for(const x of visibleItems())e.target.checked?selection.add(x.index):selection.delete(x.index);renderItems();});
-$('review-only').addEventListener('change',()=>{if($('review-only').checked)$('max-score').value='';applyScoreConditions();});
+$('review-only').addEventListener('change',()=>{if($('review-only').checked)restoreCriteria('',{maxScore:null});applyScoreConditions();});
 $('max-score').addEventListener('input',()=>applyScoreConditions({select:$('max-score').value!=='',clearReview:true}));
 $('include-unpracticed').addEventListener('change',()=>applyScoreConditions({select:true,clearReview:true}));
 $('select-score').addEventListener('click',()=>applyScoreConditions({select:true}));
@@ -178,8 +217,9 @@ const getQuickPractice=()=>document.querySelector('input[name="quick-practice"]:
 function updateQuickState(){
   const busy=quickSubmitting || savedBusy || !!current?.busy;
   $('quick-practice').disabled=busy;
-  for(const id of ['quick-run','quick-limit','quick-date']) $(id).disabled=busy;
-  $('quick-max-score').disabled=busy || getQuickPractice()==='unpracticed';
+  for(const id of ['save-defaults','quick-run','quick-limit','quick-date']) $(id).disabled=busy;
+  $('quick-criteria').disabled=busy || getQuickPractice()==='unpracticed';
+  $('quick-max-score').disabled=!!chosenColors('quick-') || busy || getQuickPractice()==='unpracticed';
 }
 $('quick-practice').addEventListener('change',updateQuickState);
 $('quick-form').addEventListener('submit',async e=>{
@@ -187,7 +227,8 @@ $('quick-form').addEventListener('submit',async e=>{
   if(quickSubmitting || savedBusy || current?.busy || !$('quick-form').reportValidity())return;
   const field=$('quick-max-score'),limit=$('quick-limit'),date=$('quick-date').value;
   const practiceMode=getQuickPractice();
-  const body={date,practiceMode,maxScore:practiceMode==='unpracticed'||field.value===''?null:field.valueAsNumber,limit:limit.value===''?null:limit.valueAsNumber};
+  const colors=chosenColors('quick-');
+  const body={date,practiceMode,colors,maxScore:colors||practiceMode==='unpracticed'||field.value===''?null:field.valueAsNumber,limit:limit.value===''?null:limit.valueAsNumber};
   quickSubmitting=true;updateQuickState();
   $('quick-status').textContent='POSで開いている大問別の候補を読み込んでいます…';
   try{await api('/api/quick-run',body);await refresh();}

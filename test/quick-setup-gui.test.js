@@ -67,6 +67,11 @@ test('quick button filters fresh open list, runs once and dates only the new rea
     await route.continue();
   });
   await gui.goto(url);
+  await gui.locator('#quick-mode').selectOption('percent');
+  await gui.locator('#save-defaults').click();
+  await gui.getByText('既定の取得条件を保存しました。').waitFor();
+  await gui.reload();
+  await gui.waitForFunction(()=>document.querySelector('#quick-mode').value==='percent');
   assert.equal(await gui.locator('#quick-max-score').inputValue(),'80');
   assert.equal(await gui.getByRole('radio',{name:'未演習＋演習済み',exact:true}).isChecked(),true);
   assert.equal(await gui.getByRole('spinbutton',{name:'最大取得件数'}).inputValue(),'');
@@ -120,7 +125,7 @@ test('quick button filters fresh open list, runs once and dates only the new rea
   await cap.fill('1');
   await run.click();
   await gui.waitForFunction(()=>document.querySelector('#quick-status')?.textContent.includes('日付付き 1件、スキップ 1件'),null,{timeout:20000});
-  assert.deepEqual(quickCalls.at(-1),{practiceMode:'unpracticed',maxScore:null,limit:1,date:'2026-12-17'});
+  assert.deepEqual(quickCalls.at(-1),{colors:null,practiceMode:'unpracticed',maxScore:null,limit:1,date:'2026-12-17'});
   assert.deepEqual(requests,['q8'],'skip saved q3 without consuming the cap; ignore practiced q9 and stop before q7');
 
   requests.length=0;

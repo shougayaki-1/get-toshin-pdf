@@ -32,6 +32,7 @@ test('selects unpracticed questions across categories and filters scores before 
   await gui.getByText('2分野、8問を読み込みました。').waitFor({timeout:15000});
   await gui.getByRole('button',{name:'表示中の未演習をすべて選択'}).click();
   assert.equal(await gui.locator('#items input:checked').count(),2);
+  await gui.locator('#mode').selectOption('percent');
   await gui.locator('#all').check();await gui.locator('#max-score').fill('80');
   await gui.getByRole('button',{name:'選択した問題を取得'}).click();
   await gui.getByText('取得が完了しました。').waitFor({timeout:30000});

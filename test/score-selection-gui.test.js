@@ -19,7 +19,7 @@ test('Chrome: 80%未満 plus 未演習 selects exactly matching rows and recheck
   const request={get:async(url)=>{requests.push(new URL(url).searchParams.get('daimonId'));return {ok:()=>true,body:async()=>bytes};}};
   const base='/TGT/OPCTTS/OPCTTS_Student/';
   const data=[['７９．５％','１回'],['80%','1'],['88%','2'],['-%','－'],['-%','1'],['60%','1']];
-  const rows=data.map(([score,count],i)=>`<li class="questions-item"><h4><span class="flag"><small>${i+1}</small></span><span class="questions-item-title">架空問題 ${i+1}</span></h4><label class="checkbox"><input class="chkDaimon" type="checkbox" value="q${i+1}"></label><dl><dt>最高得点率</dt><dd id="score-${i}">${score}</dd></dl><dl><dt>合格者平均</dt><dd>80%</dd></dl><dl><dt>演習回数</dt><dd>${count}</dd></dl></li>`).join('');
+  const rows=data.map(([score,count],i)=>`<li class="questions-item"><h4><span class="flag"><small>${i+1}</small></span><span class="questions-item-title">架空問題 ${i+1}</span></h4><label class="checkbox"><input class="chkDaimon" type="checkbox" value="q${i+1}"></label><dl><dt>最高得点率</dt><dd style="color:${['blue','red','yellow','black','black','blue'][i]}" id="score-${i}">${score}</dd></dl><dl><dt>合格者平均</dt><dd>80%</dd></dl><dl><dt>演習回数</dt><dd>${count}</dd></dl></li>`).join('');
   await context.route('https://pos.toshin.com/**',async route=>{
     const u=new URL(route.request().url());
     const body=u.pathname.endsWith('PosApplication.aspx')?`<iframe src="${base}EnshuKaishi"></iframe>`:
@@ -34,7 +34,9 @@ test('Chrome: 80%未満 plus 未演習 selects exactly matching rows and recheck
   await gui.getByRole('radio',{name:'POSで開いている分野の問題',exact:true}).check();
   await gui.getByRole('button',{name:'候補を読み込む'}).click();
   await gui.getByText('6件の候補を読み込みました。').waitFor();
-  assert.equal(await gui.locator('select').count(),0);
+  assert.equal(await gui.locator('#items input:checked').count(),3);
+  assert.match(await gui.locator('#items').innerText(),/赤、最高得点率: 80%[\s\S]*黄、最高得点率: 88%[\s\S]*未演習/);
+  await gui.locator('#mode').selectOption('percent');
   await gui.locator('#max-score').fill('80');
   assert.equal(await gui.locator('#items .item').count(),3);
   assert.equal(await gui.locator('#items input:checked').count(),3);
