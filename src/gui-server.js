@@ -156,10 +156,10 @@ export async function createGuiServer({context, dir, request}) {
           if(!matchesQuestionOptions(fresh,options)) {state.counts.remaining--;continue;}
           const subject=inferSubject(category.title)||category.subject.name;
           const categoryName=category.typeName ? `正解必須問題 ${category.typeName} ${category.title}` : category.title;
-          const result=await withRetries(()=>collectOne({page:state.page,frame:state.frame,item:{...fresh,category:categoryName},setId:category.setId,subject,dir,state:history,force:options.force,footer:options.footer,onSaved:file=>recentFiles.push(file),...(request ? {request} : {})}));
-          state.counts[result]++;state.counts.remaining--;state.progress.push(`${result==='saved'?'保存':'スキップ'}: ${item.title}`);
+          const result=await download(category.title+" / "+item.title, ()=>collectOne({page:state.page,frame:state.frame,item:{...fresh,category:categoryName},setId:category.setId,subject,dir,state:history,force:options.force,footer:options.footer,onSaved:file=>recentFiles.push(file),...(request ? {request} : {})}));
+          state.counts[result]++;state.counts.remaining--;if(result!=='failed')state.progress.push(`${result==='saved'?'保存':'スキップ'}: ${item.title}`);
           if(state.progress.length>200)state.progress.shift();
-          if(result==='saved')await new Promise(resolve=>setTimeout(resolve,2000));
+          if(result!=='skipped')await new Promise(resolve=>setTimeout(resolve,2000));
         }
         if(state.parentMode==='required')await returnToRequired(state.frame);else await returnToCategories(state.frame);
       } catch(e) {if(!state.cancelRequested){state.counts.failed++;state.progress.push(`失敗: ${category.title}。処理を中断しました。`);}break;}
@@ -175,6 +175,16 @@ export async function createGuiServer({context, dir, request}) {
     const child=spawn('/usr/bin/caffeinate',['-i','-w',String(process.pid)],{stdio:'ignore'});
     child.on('error',()=>state.progress.push('Macのスリープ防止を開始できませんでした。'));
     return child;
+  }
+  async function download(label, fn) {
+    try {
+      return await withRetries(fn);
+    } catch (error) {
+      // Only continue for failures isolated to a verified print page or PDF.
+      if (!['PDFリンクが見つかりません','PDFリンクがありません','PDFを変換できません'].includes(error.message)) throw error;
+      state.progress.push(`失敗: ${label}（${error.message}）`);
+      return 'failed';
+    }
   }
   async function withRetries(fn) {
     return retryTransient(fn,{
@@ -204,12 +214,12 @@ export async function createGuiServer({context, dir, request}) {
         }
         for(const item of eligible) {
           if(state.cancelRequested)break;
-          const result=await withRetries(()=>collectOne({page:state.page,frame:state.frame,item:{...item,category:category.typeName ? `正解必須問題 ${category.typeName} ${category.title}` : category.title},setId:category.setId,subject,dir,state:history,force,footer,onSaved: file=>recentFiles.push(file),...(request ? {request} : {})}));
+          const result=await download(category.title+" / "+item.title, ()=>collectOne({page:state.page,frame:state.frame,item:{...item,category:category.typeName ? `正解必須問題 ${category.typeName} ${category.title}` : category.title},setId:category.setId,subject,dir,state:history,force,footer,onSaved: file=>recentFiles.push(file),...(request ? {request} : {})}));
           state.counts[result]++;
-          state.progress.push(`${result==='saved'?'保存':'スキップ'}: ${item.title}`);
+          if(result!=='failed')state.progress.push(`${result==='saved'?'保存':'スキップ'}: ${item.title}`);
           if(state.progress.length>200)state.progress.shift();
           if(state.mode==='categories')await saveBulkReport('categories',selected.map(x=>({subject:x.subject.name,title:x.title})),completed,options);
-          if(result==='saved')await new Promise(resolve=>setTimeout(resolve,2000));
+          if(result!=='skipped')await new Promise(resolve=>setTimeout(resolve,2000));
         }
         if(state.mode==='required')await returnToRequired(state.frame);else await returnToCategories(state.frame);
         if(state.cancelRequested)break;
@@ -309,10 +319,10 @@ export async function createGuiServer({context, dir, request}) {
               continue;
             }
           }
-          const result=await withRetries(()=>state.mode==='year' ? collectYear({page:state.page,frame:state.frame,item,dir,state:savedState,force,footer,onSaved: file=>recentFiles.push(file),...(request ? {request} : {})}) :
+          const result=await download(state.mode==='year'?item.round+' / '+item.subject:item.title, ()=>state.mode==='year' ? collectYear({page:state.page,frame:state.frame,item,dir,state:savedState,force,footer,onSaved: file=>recentFiles.push(file),...(request ? {request} : {})}) :
             collectOne({page:state.page,frame:state.frame,item,setId:state.setId,subject,dir,state:savedState,force,footer,onSaved: file=>recentFiles.push(file),...(request ? {request} : {})}));
           state.counts[result]++; state.counts.remaining--;
-          state.progress.push(`${result==='saved'?'保存':'スキップ'}: ${state.mode==='year'?`${item.round} / ${item.subject}`:item.title}`);
+          if(result!=='failed')state.progress.push(`${result==='saved'?'保存':'スキップ'}: ${state.mode==='year'?`${item.round} / ${item.subject}`:item.title}`);
           if(yearSelections)await saveBulkReport('year',yearSelections,state.counts.saved+state.counts.skipped);
         } catch(e) {
           if(state.cancelRequested)break;
@@ -326,7 +336,7 @@ export async function createGuiServer({context, dir, request}) {
           state.counts.remaining=0;
           break;
         }
-        if(state.progress.at(-1)?.startsWith('保存:')) await new Promise(resolve=>setTimeout(resolve,2000));
+        if(/^(保存|失敗):/.test(state.progress.at(-1))) await new Promise(resolve=>setTimeout(resolve,2000));
       }
     } catch {state.counts.failed++;state.progress.push('処理を開始できません。画面と保存先を確認してください。');}
     finally {
@@ -337,7 +347,7 @@ export async function createGuiServer({context, dir, request}) {
       if(quickDate)await finishQuickRun(quickDate);
       if(awake)awake.kill();
       state.busy=false;state.status=quickDate?state.quick.message:
-        state.counts.failed ? '失敗したため停止しました。確認後、再度候補を読み込んでください。' : state.cancelRequested ? '停止しました。保存済みをスキップして再開できます。' : '取得が完了しました。';
+        state.counts.failed ? '取得できなかった項目があります。履歴を確認し、再度候補を読み込んでください。' : state.cancelRequested ? '停止しました。保存済みをスキップして再開できます。' : '取得が完了しました。';
     }
   }
   const server=http.createServer(async(req,res)=>{

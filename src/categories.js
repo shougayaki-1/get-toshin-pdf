@@ -70,7 +70,7 @@ export async function enterCategory(frame,category) {
   const cards=frame.locator('.card-front');
   const index=await cards.evaluateAll((elements,setId)=>elements.findIndex(card=>card.getClientRects().length && card.querySelector('form[action$="/EnshuKaishi"] input[name="enshuSetId"]')?.value===setId),category.setId);
   if(index<0)throw Error('選択した分野が見つかりません');
-  const card=cards.nth(index); const name=(await card.locator('.card-title-module2').innerText()).trim();
+  const card=cards.nth(index); const name=(await card.locator('.card-title-module2').textContent()).trim();
   if(name!==category.title)throw Error('選択した分野が変わりました');
   await Promise.all([frame.waitForURL(/\/EnshuKaishi(?:[/?]|$)/,{timeout:20000}),card.locator('form[action$="/EnshuKaishi"] button[type=submit]').click()]);
   const link=frame.locator('a[href*="DaimonBunyabetsuTop"]').first();

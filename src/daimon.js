@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 import { isJapaneseSubject, isPdfBytes, isPdfDownloadUrl, isPrintPage, parseOptions } from './common.js';
-import { transformPdf, addFilenameFooter } from './pdf-transform.js';
+import { prepareDownload, addFilenameFooter } from './pdf-transform.js';
 import { parseSelection } from './selection.js';
 import { isReviewTarget, parseHighestScoreRate, parsePracticeCount } from './score-filter.js';
 
@@ -108,9 +108,7 @@ export async function collectOne({ page, frame, item, setId, subject, dir, state
     if (!response.ok()) throw httpError(response);
     const bytes = await response.body();
     if (!isPdfBytes(bytes)) throw new Error('PDFではありません。ログイン状態を確認してください');
-    const source = await PDFDocument.load(bytes);
-    if (!source.getPageCount()) throw new Error('PDFにページがありません');
-    let transformed = await transformPdf(bytes, PDFDocument, isJapaneseSubject(subject) ? 'rtl' : 'ltr');
+    let transformed = await prepareDownload(bytes, PDFDocument, isJapaneseSubject(subject) ? 'rtl' : 'ltr');
     const folder = path.join(dir, 'output', filenamePart(subject), filenamePart(item.category));
     await mkdir(folder, { recursive: true });
     let file = path.join(folder, questionFilename(item.number, item.title));

@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { isJapaneseSubject, isPdfBytes, isPdfDownloadUrl, isPrintPage, parseOptions } from './common.js';
 import { filenamePart } from './daimon.js';
 import { parseSelection } from './selection.js';
-import { transformPdf, addFilenameFooter } from './pdf-transform.js';
+import { prepareDownload, addFilenameFooter } from './pdf-transform.js';
 
 export async function listYears(frame) {
   return frame.locator('table.nendobetsu-ichiran').evaluate(table => {
@@ -68,8 +68,8 @@ export async function collectYear({ page, frame, item, dir, state, force = false
       const response = await request.get(url, {timeout:30000, maxRedirects:0, headers:{referer:popup.url()}});
       if (!response.ok()) throw httpError(response);
       const bytes = await response.body();
-      if (!isPdfBytes(bytes) || !(await PDFDocument.load(bytes)).getPageCount()) throw Error('PDF応答ではありません');
-      let output = await transformPdf(bytes, PDFDocument, isJapaneseSubject(item.subject) ? 'rtl' : 'ltr');
+      if (!isPdfBytes(bytes)) throw Error('PDF応答ではありません');
+      let output = await prepareDownload(bytes, PDFDocument, isJapaneseSubject(item.subject) ? 'rtl' : 'ltr');
       const folder = path.join(dir, 'output', '年度別', filenamePart(item.subject));
       await mkdir(folder, {recursive:true});
       let file = prior ? path.join(dir, prior.path) : path.join(folder, yearFilename(item));

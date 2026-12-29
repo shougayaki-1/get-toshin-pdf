@@ -37,12 +37,22 @@ function drawPlacement(target, embedded, placement, rotation) {
   target.drawPage(embedded, options);
 }
 
+export async function prepareDownload(bytes, PDFDocument, direction) {
+  try {
+    return await transformPdf(bytes, PDFDocument, direction);
+  } catch (cause) {
+    throw new Error('PDFを変換できません', {cause});
+  }
+}
+
 export async function transformPdf(bytes, PDFDocument, direction = 'ltr') {
   const source = await PDFDocument.load(bytes);
   const pages = source.getPages();
   if (!pages.length) throw new Error('Empty PDF');
   const geometries = pages.map(pageGeometry);
   const output = await PDFDocument.create();
+  // A blank page may omit Contents. Keep its place in the spread.
+  for (const page of pages) if (!page.node.Contents()) page.pushOperators();
   const embedded = await output.embedPages(pages, geometries.map(value => value.boundingBox));
   const plan = createSpreadPlan(geometries.map(value => value.size), direction);
   for (const spread of plan.spreads) {

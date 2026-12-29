@@ -63,3 +63,12 @@ test('adds the Japanese filename footer to every spread', async () => {
     await context.close();
   } finally { await browser.close(); }
 });
+
+test('preserves blank pages without Contents in Japanese spreads', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage().drawText('first');
+  doc.addPage();
+  doc.addPage().drawText('third');
+  const output = await transformPdf(await doc.save(), PDFDocument, 'rtl');
+  assert.equal((await PDFDocument.load(output)).getPageCount(), 2);
+});

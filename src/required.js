@@ -61,7 +61,7 @@ export async function enterRequiredCategory(frame,category) {
   const index=await cards.evaluateAll((els,id)=>els.findIndex(card=>card.getClientRects().length && card.querySelector('form[action$="/EnshuKaishi"] input[name="enshuSetId"]')?.value===id),category.setId);
   if(index<0)throw Error('選択した分野が見つかりません');
   const card=cards.nth(index);
-  if((await card.locator('.card-title-module2').innerText()).trim()!==category.title)throw Error('選択した分野が変わりました');
+  if((await card.locator('.card-title-module2').textContent()).trim()!==category.title)throw Error('選択した分野が変わりました');
   await Promise.all([frame.waitForURL(exercise,{timeout:20000}),card.locator('form[action$="/EnshuKaishi"] button[type=submit]').click()]);
   const href=await frame.locator('a[href*="CorrectAnswerRequiredFukushuTop"]').first().getAttribute('href');
   if(!href || new URL(href,frame.url()).searchParams.get('enshuSetId')!==category.setId)throw Error('演習画面が一致しません');
